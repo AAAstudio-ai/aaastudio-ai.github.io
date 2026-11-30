@@ -988,11 +988,15 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
   const REGLAGES = {
     largeurMax: 760,           // au-delà, rien (l'ordinateur a son module, entre 761 et 1100 les onglets d'origine)
     pas: 340,                  // défilement par cas, en px
+    unParGeste: true,          // 30/11 : bloc fixé, un geste vertical = un cas, lent ou rapide (demande d'Anthony : « quand on scrolle
+                               // rapidement ou lentement, il faut que ça défile d'une manière naturelle et fluide ») ; aux deux bouts, le geste sort
+    gesteSeuil: 40,            // px de doigt pour changer de cas
+    freinVitesse: 0.8,         // px/ms : un élan plus rapide qui entre dans le bloc ou y passe un cas s'arrête sur ce cas
     marge: 8,                  // marge minimale au-dessus et au-dessous du contenu fixé
     piedHalo: 12,              // place gardée sous la carte pour le halo
     inertie: 110, inertieHalo: 170, hysterese: 0.03,
     gris: [0.15, 0.22, 0.41, 0.48], bleu: [0.45, 0.53],
-    arriveeClic: 0.04, verrouMax: 2200, decalage: 16, sortie: 160, sortieClic: 120,
+    arriveeClic: 0.5, verrouMax: 2200, decalage: 16, sortie: 160, sortieClic: 120,
     vitesseArret: 0.06, prochainSeuil: 220, attenteMax: 600,
     glisseMin: 45,             // px de glissement horizontal pour changer de cas
     glisseRatio: 1.4,          // le geste est horizontal si |dx| > 1,4 |dy|
@@ -1083,9 +1087,9 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
     const reduit = matchMedia('(prefers-reduced-motion: reduce)');
     let telephone = false, actif = false, interne = false;
     let cour = Math.max(0, ong.findIndex(o => o.getAttribute('aria-selected') === 'true'));
-    let haut = 0, pad = 0, pas = REGLAGES.pas, depart = '';
+    let haut = 0, pad = 0, pas = REGLAGES.pas, depart = '', yPrecFrein = null;
     let xL = null, gL = 0, bL = 0, qL = 0, tPrec = 0, boucle = 0, avantDebut = true, verrou = null, tSort = 0, sauter = false, yPrec = null;
-    let enAttente = null, transitions = 0, reciblages = 0, glissements = 0, titreCache = false;
+    let enAttente = null, transitions = 0, reciblages = 0, glissements = 0, titreCache = false, freins = 0, doigts = 0, gv = null;
 
     function centrerOnglet(i, lisse = true) {
       const b = barre.getBoundingClientRect(), o = ong[i].getBoundingClientRect();
@@ -1188,7 +1192,23 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
       xL = (xL === null || Math.abs(c - xL) > 2) ? c : xL + (c - xL) * (1 - Math.exp(-dt / REGLAGES.inertie));
       if (Math.abs(c - xL) < 1e-4) xL = c;
       const x = xL;
-      if (verrou && (maintenant > verrou.fin || (Math.abs(y - verrou.y) < 2 && Math.abs(v) < REGLAGES.vitesseArret))) verrou = null;
+      const tient = verrou && verrou.frein && maintenant < verrou.frein;
+      if (verrou && !tient && (maintenant > verrou.fin || (Math.abs(y - verrou.y) < 2 && Math.abs(v) < REGLAGES.vitesseArret))) verrou = null;
+      if (tient) {   // l'élan pousse encore : la page revient sur le cas ; 250 ms sans poussée, le frein lâche
+        if (doigts === 0 && Math.abs(y - verrou.y) > 1) { verrou.pousse = maintenant; scrollTo({ top: verrou.y, behavior: 'instant' }); demarrer(); return; }
+        if (doigts > 0 || maintenant - verrou.pousse > 250) verrou.frein = 0;
+        demarrer();
+      }
+      if (REGLAGES.unParGeste && !verrou && doigts === 0 && yPrecFrein !== null && Math.abs(y - yPrecFrein) > 0) {
+        const cP = c - (y - yPrecFrein) / pas, vit = (y - yPrecFrein) / dt;
+        if (Math.abs(vit) > REGLAGES.freinVitesse && Math.floor(c) !== Math.floor(cP)) {
+          let k = -1;
+          if (vit > 0 && c >= 0 && cP < N) k = Math.max(0, Math.floor(cP) + 1);        // vers le bas : premier cas atteint
+          else if (vit < 0 && c < N && cP >= 0) k = Math.min(Math.floor(cP), N) - 1;   // vers le haut : premier cas atteint
+          if (k >= 0 && k <= N - 1) { freiner(k); yPrecFrein = null; demarrer(); return; }
+        }
+      }
+      yPrecFrein = y;
       if (!verrou) {
         const h = REGLAGES.hysterese; let k = cour;
         if (c >= cour + 1 + h) k = Math.min(N - 1, Math.floor(c - h));
@@ -1218,7 +1238,7 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
       hote.style.setProperty('--fdt-gris', gL.toFixed(3));
       hote.style.setProperty('--fdt-bleu', bL.toFixed(3));
       hote.style.setProperty('--fdt-a', ((cour + qL) * 60).toFixed(1) + 'deg');
-      if (!fini) demarrer(); else yPrec = null;
+      if (!fini) demarrer(); else { yPrec = null; yPrecFrein = null; }
     }
     function demarrer() { if (actif && !boucle) boucle = requestAnimationFrame(image); }
 
@@ -1229,6 +1249,17 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
       montrer(i, i >= cour ? 1 : -1, 'clic');
       scrollTo({ top: y, behavior: 'smooth' });
       demarrer();
+    }
+    // 30/11 : arrêter l'élan sur le cas k (le bloc est fixé : le saut de la page ne se voit pas, seul le cas change)
+    function freiner(k) {
+      const racine = document.documentElement, avant = racine.style.overflow;
+      racine.style.overflow = 'hidden';
+      const y = Math.round(env.getBoundingClientRect().top + scrollY + pad - haut + (k + REGLAGES.arriveeClic) * pas);
+      scrollTo({ top: y, behavior: 'instant' });
+      const n0 = performance.now(); verrou = { y, fin: n0 + REGLAGES.verrouMax, frein: n0 + 1500, pousse: n0 };
+      if (k !== cour) montrer(k, k > cour ? 1 : -1, 'clic');
+      requestAnimationFrame(() => { racine.style.overflow = avant; });
+      freins++;
     }
     function aller(i) {
       i = borne(i, 0, N - 1); if (i === cour) return;
@@ -1275,6 +1306,27 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
       if (Math.abs(roueX) >= REGLAGES.roueSeuil) { aller(cour + (roueX > 0 ? 1 : -1)); roueX = 0; roueBloque = true; roueFin = n + REGLAGES.roueMin; }
     }, { passive: false });
 
+    // 30/11 : un geste vertical = un cas quand le bloc est fixé ; au premier cas vers le haut, au dernier vers le bas, la page reprend la main
+    const dansBloc = () => { const c = cible(); return actif && c > -0.02 && c < N - 0.02; };
+    addEventListener('touchstart', e => {
+      doigts = e.touches.length;
+      if (!REGLAGES.unParGeste || !telephone || !actif || e.touches.length !== 1) { gv = null; return; }
+      const t = e.touches[0], barreTouchee = e.composedPath().includes(barre);
+      gv = { x: t.clientX, y: t.clientY, sens: null, pris: false, fait: false, dedans: dansBloc() && !barreTouchee };
+    }, { passive: true });
+    addEventListener('touchmove', e => {
+      if (!gv || e.touches.length !== 1) return;
+      const t = e.touches[0], dx = t.clientX - gv.x, dy = t.clientY - gv.y;
+      if (gv.sens === null && (dx || dy)) {   // dès le premier mouvement : sinon la page part et le geste ne s'annule plus
+        gv.sens = Math.abs(dy) > Math.abs(dx) ? 'v' : 'h';
+        if (gv.sens === 'v' && gv.dedans) { const bas = dy < 0; gv.pris = !((bas && cour >= N - 1) || (!bas && cour <= 0)); }
+      }
+      if (!gv.pris) return;
+      if (e.cancelable) e.preventDefault();
+      if (!gv.fait && Math.abs(dy) >= REGLAGES.gesteSeuil) { gv.fait = true; aller(cour + (dy < 0 ? 1 : -1)); }
+    }, { passive: false });
+    addEventListener('touchend', e => { doigts = e.touches.length; gv = null; }, { passive: true });
+    addEventListener('touchcancel', () => { doigts = 0; gv = null; }, { passive: true });
     const lacher = () => { if (verrou) { verrou = null; demarrer(); } };
     addEventListener('touchstart', e => { if (!dansZone(e)) lacher(); }, { passive: true });
     addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) lacher(); }, { passive: true });
@@ -1287,7 +1339,7 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
 
     window.__fixDefilementTel = {
       etat: () => ({ telephone, actif, depart, cour, x: xL, gris: gL, bleu: bL, haut, pad, pas, N, verrou: !!verrou, calme: !boucle,
-        enAttente: !!enAttente, transitions, reciblages, glissements, hauteur: env.offsetHeight, hauteurHote: hote.offsetHeight, vue: hauteurVue(), mesure: mesurer() }),
+        enAttente: !!enAttente, transitions, reciblages, glissements, freins, hauteur: env.offsetHeight, hauteurHote: hote.offsetHeight, vue: hauteurVue(), mesure: mesurer() }),
       allerA, aller, reglages: REGLAGES,
     };
   }
