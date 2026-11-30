@@ -2437,6 +2437,10 @@ addEventListener('resize', taille); taille();
 demarrer();   // après taille() : la série (recadrée ou complète) se choisit sur l'écran réel
 // 30/11 (Anthony, iPhone) : au téléphone, rien ne bougeait pendant ~1 000 px après le titre (le coussin ne glisse qu'à l'ordinateur) ;
 // la section s'arrête à FIN_TEL du trajet (CSS : 682.7vh), la progression garde la même échelle (caméra et titre à la même vitesse).
+// 1/12 : hauteur de 100svh (barres du navigateur dépliées), lue à la mise en page, pas à chaque image
+const sondeSvh = document.createElement('div'); sondeSvh.setAttribute('aria-hidden', 'true');
+sondeSvh.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100svh;visibility:hidden;pointer-events:none'; document.body.appendChild(sondeSvh);
+let svhIndice = 0; const majSvh = () => { svhIndice = sondeSvh.offsetHeight; }; majSvh(); addEventListener('resize', majSvh);
 const FIN_TEL = 0.82;
 function progression() { const r = sec.getBoundingClientRect(), fin = vpL() <= 760 ? FIN_TEL : 1; return borne(-r.top / (sec.offsetHeight - vpH()) * fin, 0, fin); }
 function calerFin(i) {
@@ -2562,6 +2566,11 @@ function dessiner(ts) {
   const km = lisse(borne(p / 0.2, 0, 1)), kc = lisse(borne((p - 0.67) / 0.045, 0, 1));
   if (mot) { mot.style.opacity = 1 - km; mot.style.transform = `scale(${(1 - 0.85 * km).toFixed(3)})`; }
   indice.style.opacity = 1 - kc; indice.style.visibility = kc >= 1 ? 'hidden' : ''; indice.style.transform = `translateX(-50%) scale(${ech})`;
+  // 1/12, 1 h (Anthony, Chrome iPhone) : au téléphone, l'indice descend de la hauteur des barres du navigateur pendant que le mot s'efface,
+  // puis de 2 % de l'écran jusqu'à son effacement (barres repliées, il paraissait trop haut).
+  if (ech === 1.6) { const barres = svhIndice > 200 ? Math.max(0, vpH() - svhIndice) : 0;
+    const dy = barres * lisse(borne(p / 0.2, 0, 1)) + vpH() * 0.02 * lisse(borne((p - 0.2) / 0.47, 0, 1));
+    indice.style.translate = `0 ${dy.toFixed(1)}px`; } else if (indice.style.translate) indice.style.translate = '';
 }
 requestAnimationFrame(dessiner);
 </script>
