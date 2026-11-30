@@ -30,7 +30,8 @@
 :root{--fond:#F3F5F9;--carte:#FFFFFF;--texte:#1E3358;--texte2:#5B6B8C;--accent:#3B73DC;--rose:#E8657A;--sombre:#1E3358}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--fond);color:var(--texte);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-.approche{position:relative;height:810.6vh;background:rgb(22,15,10)}   /* 24/11 : si la barre de Safari bouge avant que la page se recale, on voit ce brun du bas de la photo, jamais du gris clair */
+.approche{position:relative;height:810.6vh;background:rgb(22,15,10)}
+@media (max-width:760px){.approche{height:682.7vh}}   /* 30/11 : téléphone, la section s'arrête à 82 % du trajet (100vh + 710,6vh x 0,82), voir FIN_TEL */   /* 24/11 : si la barre de Safari bouge avant que la page se recale, on voit ce brun du bas de la photo, jamais du gris clair */
 .scene{position:sticky;top:0;height:100vh;height:var(--hs,100vh);overflow:hidden;background:#d9d6cf}
 canvas{display:block;width:100%;height:100%}
 .titre{position:absolute;z-index:2;left:6vw;top:15vh;max-width:min(48rem,46vw);opacity:0;pointer-events:none;color:var(--texte)}
@@ -987,12 +988,12 @@ window.ORIGINE = {"css": "\n/* mention « demo » sous le titre du portail anime
 
   const REGLAGES = {
     largeurMax: 760,           // au-delà, rien (l'ordinateur a son module, entre 761 et 1100 les onglets d'origine)
-    pas: 340,                  // défilement par cas, en px
-    unParGeste: true,          // 30/11 : bloc fixé, un geste vertical = un cas, lent ou rapide (demande d'Anthony : « quand on scrolle
+    pas: 480,                  // défilement par cas, en px
+    unParGeste: false,         // 30/11, 23 h 30 : false = défilement normal du navigateur (essais 1 et 2, un cas par geste, refusés au doigt par Anthony : sursauts). Avant : bloc fixé, un geste vertical = un cas, lent ou rapide (demande d'Anthony : « quand on scrolle
                                // rapidement ou lentement, il faut que ça défile d'une manière naturelle et fluide ») ; aux deux bouts, le geste sort
     gesteSeuil: 40,            // px de doigt pour changer de cas
     freinVitesse: 0,           // 0 = pas de frein en JS (essai 1 du 30/11 : sursauts sur l'iPhone d'Anthony) ; à la place, un point d'arrêt natif au premier cas
-    aimantEntree: true,        // point d'arrêt natif (scroll-snap-stop: always) au milieu du premier cas : un élan venu d'en haut s'y arrête
+    aimantEntree: false,       // point d'arrêt natif (scroll-snap-stop: always) au milieu du premier cas : un élan venu d'en haut s'y arrête
     marge: 8,                  // marge minimale au-dessus et au-dessous du contenu fixé
     piedHalo: 12,              // place gardée sous la carte pour le halo
     inertie: 110, inertieHalo: 170, hysterese: 0.03,
@@ -2439,7 +2440,10 @@ var forcerDessin = false;
 if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (visualViewport.scale < 1.02) { vpMaj(); taille(); clePrec = ''; } });
 addEventListener('resize', taille); taille();
 demarrer();   // après taille() : la série (recadrée ou complète) se choisit sur l'écran réel
-function progression() { const r = sec.getBoundingClientRect(); return borne(-r.top / (sec.offsetHeight - vpH()), 0, 1); }
+// 30/11 (Anthony, iPhone) : au téléphone, rien ne bougeait pendant ~1 000 px après le titre (le coussin ne glisse qu'à l'ordinateur) ;
+// la section s'arrête à FIN_TEL du trajet (CSS : 682.7vh), la progression garde la même échelle (caméra et titre à la même vitesse).
+const FIN_TEL = 0.82;
+function progression() { const r = sec.getBoundingClientRect(), fin = vpL() <= 760 ? FIN_TEL : 1; return borne(-r.top / (sec.offsetHeight - vpH()) * fin, 0, fin); }
 function calerFin(i) {
   if (S.fin.cale) { const ka = couvrir(S.largeur, S.hauteur), [cs, cx, cy] = S.fin.cale;
     if (vpL() <= 760) { const ch_ = c.height - (hd ? finBas : 0), s0 = Math.max(c.width / S.largeur, ch_ / S.hauteur);
